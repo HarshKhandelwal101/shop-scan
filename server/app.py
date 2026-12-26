@@ -167,8 +167,17 @@ def main():
         store = PostgresStore(database_url) if database_url else Store(
             sqlite_path or Path.home() / ".shop-scan" / "shop.sqlite3"
         )
-    except DATABASE_ERRORS:
-        raise SystemExit("Could not initialize Shop Scan storage. Check the database configuration.") from None
+    except DATABASE_ERRORS as error:
+        detail = str(error).lower()
+        if "certificate" in detail or "ssl" in detail:
+            problem = "Check the database TLS and certificate configuration."
+        elif "password" in detail or "authentication" in detail:
+            problem = "Check the Neon connection credentials."
+        elif "timeout" in detail or "could not translate" in detail:
+            problem = "Check that the configured database host is reachable."
+        else:
+            problem = "Check the database configuration and permissions."
+        raise SystemExit(f"Could not initialize Shop Scan storage. {problem}") from None
     app = create_app(store, origin, password, os.environ.get("OPENAI_API_KEY"))
     uvicorn.run(app, host=host, port=port, proxy_headers=False, access_log=False)
 

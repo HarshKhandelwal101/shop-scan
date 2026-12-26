@@ -9,6 +9,7 @@ import json
 import sqlite3
 from pathlib import Path
 import re
+import ssl
 import unicodedata
 from uuid import UUID, uuid4
 
@@ -192,5 +193,6 @@ class PostgresStore(Store):
             self.create_tables(db)
 
     def connect(self):
+        root_ca = ssl.get_default_verify_paths().cafile or "system"
         return psycopg.connect(self.database_url, connect_timeout=10, sslmode="verify-full",
-                               sslrootcert="system", prepare_threshold=None)
+                               sslrootcert=root_ca, prepare_threshold=None)
