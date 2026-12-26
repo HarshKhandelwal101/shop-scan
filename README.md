@@ -1,10 +1,23 @@
 # Shop Scan
 
-A mobile-first SKU intake app. Scan a barcode with the rear camera, capture or choose a product photo, then review the SKU and product name before saving.
+A mobile-first app for grocery inventory and bill history.
 
 - The default **Retail** scan mode reads UPC and EAN. Use **Other codes** for internal Code 128 or QR labels. Aim at one barcode and hold the phone steady. On a box with multiple codes, use the code marked UPC or EAN for the shared product.
-- Tesseract runs English OCR inside the browser. The app checks the full label and can re-read the small print. It suggests the product name, brand, pack size, and category from recognized text. Review suggestions and fill any missing details before saving. Camera images stay on the device.
-- IndexedDB stores the items and photos on that browser. Duplicate SKUs and barcodes are rejected. CSV export contains item details and excludes photos.
+- Capture or choose a product photo and review the suggested name, brand, pack size, and category. English OCR runs in the browser. The optional private server can use AI vision to interpret packaging and leaves uncertain fields for review.
+- Import a supplier catalog you have permission to use. Search by name or match an exact retail barcode, then edit any suggestion before saving it as an item.
+- Open **Bills** to capture a handwritten bill or load a JSON draft. Review the item names, quantities, rates, and line totals. The app flags discrepancies against the written total. Hindi text is kept in the saved bill. Automatic transcription requires the private vision server.
+- GitHub Pages stores items, product photos, catalogs, and bills in IndexedDB on that browser. The [private server](server/README.md) uses SQLite so the same saved records can be accessed from your phone and computer. Inventory CSV export excludes photos.
+
+## Catalog CSV
+
+Use these columns. Only `name` is required. Preserve leading zeroes in barcode values.
+
+```csv
+name,sku,barcode,brand,pack_size,category
+Assam Tea,TEA-250,,Example Brand,250 g,Tea
+```
+
+## Local development
 
 For local development, run `python3 -m http.server 8090` in this directory and open `http://localhost:8090/`. Mobile camera access requires serving the app over HTTPS. A static host can publish the repository root. Keep the `vendor/` directory alongside `index.html`.
 

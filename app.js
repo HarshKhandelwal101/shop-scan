@@ -1,5 +1,7 @@
-import {addItem, exportInventory, listItems} from "./inventory.js?v=2";
-import {barcodeScanner, makeFrame, readBarcode, readLabel, readPhotoBarcode} from "./recognize.js?v=2";
+import {exportInventory} from "./inventory.js?v=3";
+import {addItem, analyzePhoto, blobData, capabilities, listItems} from "./data.js?v=3";
+import {setupCatalog} from "./catalog.js?v=3";
+import {barcodeScanner, makeFrame, readBarcode, readLabel, readPhotoBarcode} from "./recognize.js?v=3";
 
 const byId = (id) => document.getElementById(id);
 const video = byId("video");
@@ -20,6 +22,7 @@ const scanStatus = byId("scan-status");
 const saveStatus = byId("save-status");
 const search = byId("search");
 const exportButton = byId("export");
+const visionButton = byId("read-product");
 
 let stream;
 let scanTimer;
@@ -31,6 +34,26 @@ let autoSku = "";
 const photoSuggestions = new Map();
 let processing = false;
 let saving = false;
+let visionAvailable = false;
+
+const updateCatalog = setupCatalog({
+    currentItem: () => ({name: name.value, brand: brand.value, barcode: barcode.value, packSize: packSize.value}),
+    onPick: (item) => {
+        for (const [field, value] of [
+            [name, item.name], [brand, item.brand], [packSize, item.packSize], [category, item.category],
+        ]) {
+            if (!value) continue;
+            field.value = value;
+            photoSuggestions.delete(field);
+        }
+        if (item.sku && (!sku.value || sku.value === autoSku)) {
+            sku.value = item.sku;
+            autoSku = "";
+            photoSuggestions.delete(sku);
+        }
+        if (!barcode.value && item.barcode) barcode.value = item.barcode;
+    },
+});
 
 function status(element, message, error = false) {
     element.textContent = message;
@@ -128,6 +151,7 @@ async function startCamera() {
                     clearInterval(scanTimer);
                     if (applyBarcode(result)) {
                         status(scanStatus, "Barcode found. Capture the label for the product name, or enter it below.");
+                        updateCatalog();
                     } else {
                         status(scanStatus, "A different barcode was found. Clear the barcode field to scan it.");
                     }
@@ -215,8 +239,43 @@ async function captureLabel(getFrame) {
         photo.disabled = false;
         barcodeMode.disabled = Boolean(stream);
         form.querySelector("button").disabled = false;
+        visionButton.disabled = !visionAvailable || !photoBlob;
+        updateCatalog();
     }
 }
+
+visionButton.addEventListener("click", async () => {
+    if (!photoBlob || !visionAvailable || processing || saving) return;
+    if (!window.confirm("Send this product photo to OpenAI for a visual suggestion?")) return;
+    processing = true;
+    visionButton.disabled = true;
+    photo.disabled = true;
+    capture.disabled = true;
+    form.querySelector("button").disabled = true;
+    status(scanStatus, "Looking at the packaging…");
+    try {
+        const draft = await analyzePhoto("product", await blobData(photoBlob));
+        let changed = false;
+        for (const [field, value] of [
+            [name, draft.name], [brand, draft.brand], [packSize, draft.packSize], [category, draft.category],
+        ]) {
+            if (typeof value !== "string" || !value.trim()) continue;
+            if (field.value === photoSuggestions.get(field)) field.value = "";
+            if (suggest(field, value.trim())) changed = true;
+        }
+        const message = changed ? "Review the vision suggestions before saving." : "No additional details could be suggested.";
+        status(scanStatus, [message, draft.notes].filter(Boolean).join(" "));
+    } catch (error) {
+        status(scanStatus, error.message, true);
+    } finally {
+        processing = false;
+        visionButton.disabled = false;
+        photo.disabled = false;
+        capture.disabled = false;
+        form.querySelector("button").disabled = false;
+        updateCatalog();
+    }
+});
 
 async function frameFromFile(file) {
     const url = URL.createObjectURL(file);
@@ -245,6 +304,7 @@ for (const field of [sku, name, barcode, brand, packSize, category]) {
     field.addEventListener("input", () => {
         photoSuggestions.delete(field);
         if (field === sku) autoSku = "";
+        if (field === barcode) updateCatalog();
     });
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopCamera(); });
@@ -261,12 +321,14 @@ function renderItems() {
     for (const item of filtered) {
         const row = document.createElement("li");
         row.className = "item-row";
-        const image = document.createElement(item.photo ? "img" : "span");
-        image.className = item.photo ? "thumb" : "thumb-placeholder";
-        if (item.photo) {
+        const hasPhoto = item.photo || item.photoUrl;
+        const image = document.createElement(hasPhoto ? "img" : "span");
+        image.className = hasPhoto ? "thumb" : "thumb-placeholder";
+        if (hasPhoto) {
             image.alt = "";
-            image.src = URL.createObjectURL(item.photo);
-            itemURLs.push(image.src);
+            image.loading = "lazy";
+            image.src = item.photoUrl ?? URL.createObjectURL(item.photo);
+            if (item.photo) itemURLs.push(image.src);
         } else {
             image.setAttribute("aria-hidden", "true");
             image.textContent = "▥";
@@ -327,9 +389,9 @@ form.addEventListener("submit", async (event) => {
     try {
         await addItem(item);
     } catch (error) {
-        status(saveStatus, error?.name === "ConstraintError"
+        status(saveStatus, error?.name === "ConstraintError" || error?.cause === 409
             ? "This SKU or barcode is already in your inventory."
-            : "This browser could not save the item. Check its storage permissions or available space.", true);
+            : error?.message || "Could not save the item. Check your storage connection.", true);
         return;
     } finally {
         saving = false;
@@ -339,6 +401,7 @@ form.addEventListener("submit", async (event) => {
     autoSku = "";
     photoSuggestions.clear();
     photoBlob = undefined;
+    visionButton.disabled = true;
     if (photoURL) URL.revokeObjectURL(photoURL);
     photoURL = undefined;
     preview.removeAttribute("src");
@@ -347,6 +410,7 @@ form.addEventListener("submit", async (event) => {
     status(scanStatus, "Ready for the next item.");
     status(saveStatus, item.sku + " saved.");
     search.value = "";
+    updateCatalog();
     await reloadItems().catch(() => status(saveStatus, "Item saved. Refresh the page to see it.", true));
 });
 
@@ -359,4 +423,11 @@ exportButton.addEventListener("click", () => {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
-reloadItems().catch(() => status(saveStatus, "Inventory storage is unavailable in this browser.", true));
+capabilities.then(({storage, vision}) => {
+    visionAvailable = vision;
+    visionButton.hidden = !vision;
+    byId("storage-mode").textContent = storage === "sqlite"
+        ? "Items, catalogs, and reviewed bills are saved in the shop database."
+        : "Items, catalogs, and bills are saved in this browser on this device.";
+}).catch(() => { byId("storage-mode").textContent = "Storage connection unavailable."; });
+reloadItems().catch(() => status(saveStatus, "Inventory storage is unavailable.", true));

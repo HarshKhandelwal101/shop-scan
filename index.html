@@ -6,13 +6,17 @@
   <meta name="theme-color" content="#f6f5ef">
   <meta name="description" content="Scan product barcodes and read labels to add SKUs to your shop inventory.">
   <title>Shop Scan</title>
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
   <header class="top">
     <div class="shell top-inner">
       <a class="brand" href="./" aria-label="Shop Scan home"><span class="brand-mark" aria-hidden="true">▥</span> Shop Scan</a>
-      <a class="inventory-link" href="#items">Inventory <span id="nav-count">0</span></a>
+      <nav class="top-links" aria-label="Shop tools">
+        <a class="inventory-link" href="#items">Inventory <span id="nav-count">0</span></a>
+        <a class="inventory-link" href="#catalog">Catalog</a>
+        <a class="inventory-link" href="#bills">Bills</a>
+      </nav>
     </div>
   </header>
   <main class="shell">
@@ -34,6 +38,7 @@
           <button class="button secondary" id="capture" type="button" hidden>Capture label</button>
           <label class="button secondary upload" for="photo">Choose photo</label>
           <input class="file-input" id="photo" type="file" accept="image/*" aria-label="Choose a product photo">
+          <button class="button secondary" id="read-product" type="button" hidden disabled>Read with AI vision</button>
         </div>
         <div class="scan-options">
           <label for="barcode-mode">Barcode type</label>
@@ -81,9 +86,60 @@
       <input class="search" id="search" type="search" placeholder="Search items by SKU, name, brand, or barcode">
       <ul id="item-list" class="item-list"></ul>
       <p id="empty" class="empty">Scan or add your first item to start the inventory.</p>
-      <p class="storage-note">Saved in this browser on this device.</p>
+      <p id="storage-mode" class="storage-note">Checking storage…</p>
+    </section>
+
+    <section class="panel items" id="catalog" aria-labelledby="catalog-title">
+      <div class="panel-header items-head">
+        <div><h2 id="catalog-title">Grocery catalog</h2><p class="form-hint" id="catalog-count">0 catalog items</p></div>
+        <label class="button secondary small upload" for="catalog-csv">Import CSV</label>
+        <input class="file-input" id="catalog-csv" type="file" accept=".csv,text/csv" aria-label="Import catalog CSV">
+      </div>
+      <p class="form-hint">Import a supplier or retailer CSV you have permission to use. Matches are suggestions for new items.</p>
+      <form class="catalog-search" id="catalog-search">
+        <label class="visually-hidden" for="catalog-query">Search catalog</label>
+        <input class="search" id="catalog-query" name="catalogQuery" type="search" placeholder="Search catalog, or use the current item">
+        <button class="button secondary small" type="submit">Find matches</button>
+      </form>
+      <ul id="catalog-results" class="catalog-results"></ul>
+      <p id="catalog-status" class="status" role="status"></p>
+    </section>
+
+    <section class="panel items bills" id="bills" aria-labelledby="bill-title">
+      <div class="panel-header items-head"><h2 id="bill-title">Bills</h2></div>
+      <p class="form-hint" id="bill-mode">Checking transcription availability…</p>
+      <div class="capture-actions">
+        <label class="button secondary upload" for="bill-camera-photo">Scan bill</label>
+        <input class="file-input" id="bill-camera-photo" type="file" accept="image/*" capture="environment" aria-label="Scan bill with camera">
+        <label class="button secondary upload" for="bill-photo">Choose bill photo</label>
+        <input class="file-input" id="bill-photo" type="file" accept="image/*" aria-label="Choose bill photo">
+        <button class="button secondary" id="read-bill" type="button" hidden disabled>Read Hindi bill with AI</button>
+        <label class="button secondary upload" for="bill-draft">Load bill draft</label>
+        <input class="file-input" id="bill-draft" type="file" accept=".json,application/json" aria-label="Load bill draft JSON">
+      </div>
+      <img id="bill-photo-preview" class="bill-photo-preview" alt="Bill photo to review" hidden>
+      <form id="bill-form" class="bill-form">
+        <div class="bill-header-fields">
+          <label>Bill date<input id="bill-date" name="date" type="date"></label>
+          <label>Vendor<input name="vendor" maxlength="120"></label>
+          <label>Bill number<input name="reference" maxlength="90"></label>
+          <label>Bill total ₹<input name="total" inputmode="decimal" maxlength="20"></label>
+        </div>
+        <div id="bill-lines"></div>
+        <p id="bill-total-check" class="status" role="status"></p>
+        <label class="bill-notes">Notes <textarea name="notes" maxlength="400" rows="2"></textarea></label>
+        <div class="capture-actions">
+          <button id="add-bill-line" class="button secondary" type="button">Add line</button>
+          <button id="save-bill" class="button primary" type="submit">Save bill</button>
+        </div>
+      </form>
+      <p id="bill-status" class="status" role="status"></p>
+      <h3>Bill history</h3>
+      <ul id="bill-history" class="bill-history"></ul>
+      <p id="bill-empty" class="empty">No saved bills yet.</p>
     </section>
   </main>
-  <script src="app.js?v=2" type="module"></script>
+  <script src="app.js?v=3" type="module"></script>
+  <script src="bills.js?v=3" type="module"></script>
 </body>
 </html>

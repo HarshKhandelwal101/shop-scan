@@ -2,41 +2,41 @@ const STORE = "items";
 
 function openInventory() {
     return new Promise((resolve, reject) => {
-        const request = indexedDB.open("shop-scan-inventory", 1);
-        request.onupgradeneeded = () => {
-            const items = request.result.createObjectStore(STORE, {keyPath: "key"});
-            items.createIndex("barcode", "barcode", {unique: true});
+        const request = indexedDB.open("shop-scan-inventory", 2);
+        request.onupgradeneeded = ({oldVersion}) => {
+            if (oldVersion < 1) {
+                const items = request.result.createObjectStore(STORE, {keyPath: "key"});
+                items.createIndex("barcode", "barcode", {unique: true});
+            }
+            request.result.createObjectStore("bills", {keyPath: "id"});
+            request.result.createObjectStore("catalog", {keyPath: "key"});
         };
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
+        request.onblocked = () => reject(new Error("Close other Shop Scan tabs and refresh."));
     });
 }
 
-export async function addItem(item) {
+export async function dbOperation(collection, mode, operation) {
     const db = await openInventory();
     try {
-        await new Promise((resolve, reject) => {
-            const transaction = db.transaction(STORE, "readwrite");
-            transaction.oncomplete = resolve;
+        return await new Promise((resolve, reject) => {
+            const transaction = db.transaction(collection, mode);
             transaction.onabort = () => reject(transaction.error);
-            transaction.objectStore(STORE).add(item);
+            const request = operation(transaction.objectStore(collection));
+            transaction.oncomplete = () => resolve(request?.result);
         });
     } finally {
         db.close();
     }
 }
 
-export async function listItems() {
-    const db = await openInventory();
-    try {
-        return await new Promise((resolve, reject) => {
-            const request = db.transaction(STORE).objectStore(STORE).getAll();
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error);
-        });
-    } finally {
-        db.close();
-    }
+export function addItem(item) {
+    return dbOperation(STORE, "readwrite", (store) => store.add(item));
+}
+
+export function listItems() {
+    return dbOperation(STORE, "readonly", (store) => store.getAll());
 }
 
 export function exportInventory(items) {
