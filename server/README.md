@@ -1,6 +1,6 @@
 # Private Shop Scan backend
 
-The server hosts the app and API together. It stores reviewed products, photos, catalogs, and bills in SQLite. The vision feature sends a selected photo to OpenAI only after a user confirms. Bill photos are used for transcription and the original photo is not saved in bill history.
+The server hosts the app and API together. It stores reviewed products, photos, catalogs, and bills in local SQLite or shared PostgreSQL. The optional vision feature sends a selected photo to OpenAI after the user confirms. The original bill photo is not saved in bill history.
 
 ## Local test run
 
@@ -14,19 +14,13 @@ python3 -m venv .venv
 
 Open `http://127.0.0.1:8091/`. By default the database is `~/.shop-scan/shop.sqlite3`. Set `SHOP_SCAN_DB` to use another path. Set `OPENAI_API_KEY` in the server environment to enable vision on that instance. Never put the key in browser code, a catalog, or Git.
 
-## Deploy one private shop instance
+## Deploy on Render Free and Neon Free
 
-On Render, create a paid Python Web Service with a persistent disk. Use the repository root, Python 3.12, build command `pip install -r server/requirements.txt`, and start command `python server/app.py`. The host provides the port via `PORT`. Set the health check path to `/healthz`.
+1. Create a project on Neon Free and copy its PostgreSQL connection string using the **Connect** dialog. Use a project dedicated to Shop Scan.
+2. On Render, create a Free Python Web Service from this public repository. Use branch `main`, build command `pip install -r server/requirements.txt`, start command `python server/app.py`, and health check path `/healthz`. The included `render.yaml` specifies the same settings for Blueprint deployments.
+3. Add `SHOP_SCAN_HOST=0.0.0.0`, `DATABASE_URL` with the Neon connection string, and `SHOP_SCAN_PASSWORD` with a unique password of at least 16 characters. Enter the credentials under Render's environment settings. The app uses Render's supplied HTTPS URL and port.
+4. Open the HTTPS service URL on your phone and Mac. Sign in with username `owner` and the configured password. Both devices use the same Neon database.
 
-| Environment variable | Value |
-| --- | --- |
-| `SHOP_SCAN_HOST` | `0.0.0.0` |
-| `SHOP_SCAN_ORIGIN` | Exact HTTPS service origin with no path |
-| `SHOP_SCAN_DB` | Database on the mounted persistent disk, for example `/var/data/shop.sqlite3` |
-| `SHOP_SCAN_PASSWORD` | A privately generated password of at least 16 characters |
-| `OPENAI_API_KEY` | Server-side API key for optional vision |
-| `SHOP_SCAN_VISION_MODEL` | Optional model override. Default is GPT-5.4 mini |
+Keep the Render service and Neon project on their Free plans. To avoid Render usage charges, use a workspace without a payment method. Leave `OPENAI_API_KEY` unset for cost-free operation. Render may take about a minute to start after idling.
 
-Open the HTTPS service URL on your phone. Use username `owner` and the configured password. Run a single instance with the attached disk. Keep a database backup using SQLite's online backup procedure or the host's supported backup tools.
-
-The GitHub Pages edition stores data in its own browser origin. Existing entries do not appear automatically in the SQLite edition. Export the inventory CSV before changing where you work. That CSV can be imported as a reference catalog; it excludes photos.
+To move existing inventory and bill history, open the GitHub Pages edition in each browser with saved records and select **Download backup** under **Saved items**. Open the new site and select **Import backup**. The file includes inventory, product photos and bills. Existing SKUs, barcodes and bill IDs are skipped on retry. Import the original supplier CSV separately if you want the same catalog on the new site.

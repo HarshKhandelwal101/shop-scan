@@ -1,11 +1,10 @@
-"""Authenticated Shop Scan frontend, SQLite API, and optional trace-free vision requests."""
+"""Authenticated Shop Scan frontend, database API, and optional vision requests."""
 
 import base64
 import hmac
 import json
 import os
 from pathlib import Path
-import sqlite3
 import threading
 
 from starlette.applications import Starlette
@@ -16,7 +15,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 import uvicorn
 
-from store import InvalidRecord, Store, image_data
+from store import DATABASE_ERRORS, DUPLICATE_ERRORS, InvalidRecord, PostgresStore, Store, image_data
 from vision import VisionError, analyze
 
 
@@ -56,7 +55,7 @@ def create_app(store, origin, password=None, api_key=None):
         return JSONResponse({"status": "ok"})
 
     def status(_):
-        return JSONResponse({"storage": "sqlite", "vision": bool(api_key)})
+        return JSONResponse({"storage": store.backend, "vision": bool(api_key)})
 
     def page(request):
         name = request.path_params.get("name", "index.html")
@@ -65,7 +64,10 @@ def create_app(store, origin, password=None, api_key=None):
         return FileResponse(ROOT / name)
 
     def photo(request):
-        content = store.photo(request.path_params["key"])
+        try:
+            content = store.photo(request.path_params["key"])
+        except DATABASE_ERRORS:
+            return failure("Could not access the shop database.", 503)
         return Response(content, media_type="image/jpeg") if content else failure("Photo not found.", 404)
 
     async def read_json(request):
@@ -98,10 +100,11 @@ def create_app(store, origin, password=None, api_key=None):
             return JSONResponse({"saved": True}, status_code=201)
         except InvalidRecord as error:
             return failure(str(error), 400)
-        except sqlite3.IntegrityError:
-            return failure("This SKU or barcode is already in your inventory.", 409)
-        except sqlite3.Error:
-            return failure("Could not access the shop database.", 500)
+        except DUPLICATE_ERRORS:
+            message = "This SKU or barcode is already in your inventory." if name == "items" else "This bill is already in your history."
+            return failure(message, 409)
+        except DATABASE_ERRORS:
+            return failure("Could not access the shop database. Try again shortly.", 503)
 
     async def vision(request):
         kind = request.path_params["kind"]
@@ -147,15 +150,25 @@ def create_app(store, origin, password=None, api_key=None):
 def main():
     host = os.environ.get("SHOP_SCAN_HOST", "127.0.0.1")
     port = int(os.environ.get("PORT") or os.environ.get("SHOP_SCAN_PORT", "8091"))
-    origin = os.environ.get("SHOP_SCAN_ORIGIN", "http://127.0.0.1:" + str(port)).rstrip("/")
+    origin = (os.environ.get("SHOP_SCAN_ORIGIN") or os.environ.get("RENDER_EXTERNAL_URL")
+              or f"http://127.0.0.1:{port}").rstrip("/")
     password = os.environ.get("SHOP_SCAN_PASSWORD")
+    database_url = os.environ.get("DATABASE_URL")
+    sqlite_path = os.environ.get("SHOP_SCAN_DB")
     local = host == "127.0.0.1" and origin.startswith("http://127.0.0.1:")
-    if not local and (not password or not origin.startswith("https://") or not os.environ.get("SHOP_SCAN_DB")):
-        raise SystemExit("Network mode requires SHOP_SCAN_PASSWORD, an HTTPS origin, and an explicit database path.")
+    if not local and (not password or not origin.startswith("https://") or not (database_url or sqlite_path)):
+        raise SystemExit("Network mode requires SHOP_SCAN_PASSWORD, an HTTPS origin, and an explicit database.")
+    if os.environ.get("RENDER") and not database_url:
+        raise SystemExit("Render requires DATABASE_URL for durable storage.")
     if password and len(password) < 16:
         raise SystemExit("Use a password with at least 16 characters.")
     os.umask(0o077)
-    store = Store(os.environ.get("SHOP_SCAN_DB", str(Path.home() / ".shop-scan" / "shop.sqlite3")))
+    try:
+        store = PostgresStore(database_url) if database_url else Store(
+            sqlite_path or Path.home() / ".shop-scan" / "shop.sqlite3"
+        )
+    except DATABASE_ERRORS:
+        raise SystemExit("Could not initialize Shop Scan storage. Check the database configuration.") from None
     app = create_app(store, origin, password, os.environ.get("OPENAI_API_KEY"))
     uvicorn.run(app, host=host, port=port, proxy_headers=False, access_log=False)
 

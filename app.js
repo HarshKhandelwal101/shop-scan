@@ -1,6 +1,6 @@
 import {exportInventory} from "./inventory.js?v=3";
-import {addItem, analyzePhoto, blobData, capabilities, listItems} from "./data.js?v=3";
-import {setupCatalog} from "./catalog.js?v=3";
+import {addItem, analyzePhoto, blobData, capabilities, listItems, makeBackup, restoreBackup} from "./data.js?v=4";
+import {setupCatalog} from "./catalog.js?v=4";
 import {barcodeScanner, makeFrame, readBarcode, readLabel, readPhotoBarcode} from "./recognize.js?v=3";
 
 const byId = (id) => document.getElementById(id);
@@ -426,8 +426,52 @@ exportButton.addEventListener("click", () => {
 capabilities.then(({storage, vision}) => {
     visionAvailable = vision;
     visionButton.hidden = !vision;
-    byId("storage-mode").textContent = storage === "sqlite"
-        ? "Items, catalogs, and reviewed bills are saved in the shop database."
-        : "Items, catalogs, and bills are saved in this browser on this device.";
+    const messages = {
+        browser: "Items, catalogs, and bills are saved in this browser on this device.",
+        sqlite: "Items, catalogs, and reviewed bills are saved in the shop database.",
+        postgres: "Items, catalogs, and bills are saved to your shared shop database.",
+    };
+    byId("storage-mode").textContent = messages[storage];
+    byId("data-transfer").hidden = false;
+    byId("export-backup").hidden = storage !== "browser";
+    byId("import-backup").hidden = storage === "browser";
 }).catch(() => { byId("storage-mode").textContent = "Storage connection unavailable."; });
+
+const backupFile = byId("backup-file");
+const transferStatus = byId("transfer-status");
+byId("export-backup").addEventListener("click", async () => {
+    try {
+        const data = await makeBackup();
+        const url = URL.createObjectURL(new Blob([JSON.stringify(data)], {type: "application/json"}));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "shop-scan-backup.json";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        transferStatus.textContent = "Backup includes saved items, product photos, and bills.";
+    } catch (error) {
+        transferStatus.textContent = error.message || "Could not download the backup.";
+    }
+});
+byId("import-backup").addEventListener("click", () => backupFile.click());
+backupFile.addEventListener("change", async () => {
+    const [file] = backupFile.files;
+    if (!file) return;
+    const button = byId("import-backup");
+    button.disabled = true;
+    try {
+        const backup = JSON.parse(await file.text());
+        const result = await restoreBackup(backup, (current, total) => {
+            transferStatus.textContent = `Importing ${current} of ${total} records…`;
+        });
+        transferStatus.textContent = `Imported ${result.added}. Skipped ${result.skipped} already saved.`;
+    } catch (error) {
+        transferStatus.textContent = error.message || "Could not import the backup.";
+    } finally {
+        button.disabled = false;
+        backupFile.value = "";
+        await reloadItems().catch(() => status(saveStatus, "Refresh to see imported items.", true));
+        document.dispatchEvent(new Event("shop-scan:refresh-bills"));
+    }
+});
 reloadItems().catch(() => status(saveStatus, "Inventory storage is unavailable.", true));

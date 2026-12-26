@@ -6,7 +6,7 @@ A mobile-first app for grocery inventory and bill history.
 - Capture or choose a product photo and review the suggested name, brand, pack size, and category. English OCR runs in the browser. The optional private server can use AI vision to interpret packaging and leaves uncertain fields for review.
 - Import a supplier catalog you have permission to use. Search by name or match an exact retail barcode, then edit any suggestion before saving it as an item.
 - Open **Bills** to capture a handwritten bill or load a JSON draft. Review the item names, quantities, rates, and line totals. The app flags discrepancies against the written total. Hindi text is kept in the saved bill. Automatic transcription requires the private vision server.
-- GitHub Pages stores items, product photos, catalogs, and bills in IndexedDB on that browser. The [private server](server/README.md) uses SQLite so the same saved records can be accessed from your phone and computer. Inventory CSV export excludes photos.
+- GitHub Pages stores items, product photos, catalogs, and bills in IndexedDB on that browser. The [private server](server/README.md) supports local SQLite or shared PostgreSQL on Render and Neon. Use **Download backup** and **Import backup** to transfer saved inventory, product photos, and bills to the shared server.
 
 ## Catalog CSV
 

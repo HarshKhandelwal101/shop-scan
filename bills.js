@@ -1,4 +1,4 @@
-import {addBill, analyzePhoto, capabilities, jpegData, listBills} from "./data.js?v=3";
+import {addBill, analyzePhoto, capabilities, jpegData, listBills} from "./data.js?v=4";
 import {makeFrame} from "./recognize.js?v=3";
 
 const form = document.querySelector("#bill-form");
@@ -281,3 +281,6 @@ capabilities.then(({vision}) => {
         : "Enter bills manually here. AI transcription is available when the private vision server is configured.";
 }).catch(() => { setStatus("Shop Scan storage is unavailable.", true); });
 refreshBills().catch(() => { setStatus("Bill history could not load.", true); });
+document.addEventListener("shop-scan:refresh-bills", () => {
+    refreshBills().catch(() => setStatus("Refresh to see the imported bills.", true));
+});

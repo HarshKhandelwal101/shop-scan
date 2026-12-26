@@ -87,6 +87,12 @@
       <ul id="item-list" class="item-list"></ul>
       <p id="empty" class="empty">Scan or add your first item to start the inventory.</p>
       <p id="storage-mode" class="storage-note">Checking storage…</p>
+      <div class="actions" id="data-transfer" hidden>
+        <button class="button secondary small" id="export-backup" type="button" hidden>Download backup</button>
+        <button class="button secondary small" id="import-backup" type="button" hidden>Import backup</button>
+        <input id="backup-file" type="file" accept=".json,application/json" hidden>
+      </div>
+      <p id="transfer-status" class="form-hint" role="status"></p>
     </section>
 
     <section class="panel items" id="catalog" aria-labelledby="catalog-title">
@@ -139,7 +145,7 @@
       <p id="bill-empty" class="empty">No saved bills yet.</p>
     </section>
   </main>
-  <script src="app.js?v=3" type="module"></script>
-  <script src="bills.js?v=3" type="module"></script>
+  <script src="app.js?v=4" type="module"></script>
+  <script src="bills.js?v=4" type="module"></script>
 </body>
 </html>

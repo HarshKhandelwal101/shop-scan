@@ -1,4 +1,4 @@
-import {importCatalog, listCatalog} from "./data.js?v=3";
+import {importCatalog, listCatalog} from "./data.js?v=4";
 
 const MAX_ROWS = 5000;
 const FIELD_NAMES = {

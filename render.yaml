@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: shop-scan
+    runtime: python
+    plan: free
+    branch: main
+    buildCommand: pip install -r server/requirements.txt
+    startCommand: python server/app.py
+    healthCheckPath: /healthz
+    envVars:
+      - key: SHOP_SCAN_HOST
+        value: 0.0.0.0
+      - key: SHOP_SCAN_PASSWORD
+        sync: false
+      - key: DATABASE_URL
+        sync: false

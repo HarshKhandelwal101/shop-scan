@@ -1,4 +1,4 @@
-"""SQLite storage for reviewed shop records."""
+"""SQLite and PostgreSQL storage for reviewed shop records."""
 
 import base64
 import binascii
@@ -10,7 +10,13 @@ import sqlite3
 from pathlib import Path
 import re
 import unicodedata
-from uuid import uuid4
+from uuid import UUID, uuid4
+
+import psycopg
+
+
+DATABASE_ERRORS = (sqlite3.Error, psycopg.Error)
+DUPLICATE_ERRORS = (sqlite3.IntegrityError, psycopg.errors.UniqueViolation)
 
 
 class InvalidRecord(ValueError):
@@ -55,19 +61,37 @@ def decimal_text(value, places):
     return value
 
 
+def added_at(value):
+    value = string(value, 40)
+    if not value:
+        return datetime.now(timezone.utc).isoformat()
+    try:
+        timestamp = datetime.fromisoformat(value)
+        if timestamp.tzinfo is None:
+            raise ValueError("Time zone is required.")
+        return timestamp.astimezone(timezone.utc).isoformat()
+    except (ValueError, OverflowError) as error:
+        raise InvalidRecord("A saved timestamp is invalid.") from error
+
+
 class Store:
+    backend = "sqlite"
+    photo_type = "BLOB"
+    placeholder = "?"
+
     def __init__(self, path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self.connect()) as db, db:
             db.execute("PRAGMA journal_mode=WAL")
-            db.executescript("""
-                CREATE TABLE IF NOT EXISTS items (
-                    key TEXT PRIMARY KEY, barcode TEXT UNIQUE, data TEXT NOT NULL, photo BLOB
-                );
-                CREATE TABLE IF NOT EXISTS bills (id TEXT PRIMARY KEY, data TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS catalog (key TEXT PRIMARY KEY, data TEXT NOT NULL);
-            """)
+            self.create_tables(db)
+
+    def create_tables(self, db):
+        db.execute(f"""CREATE TABLE IF NOT EXISTS items (
+            key TEXT PRIMARY KEY, barcode TEXT UNIQUE, data TEXT NOT NULL, photo {self.photo_type}
+        )""")
+        db.execute("CREATE TABLE IF NOT EXISTS bills (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
+        db.execute("CREATE TABLE IF NOT EXISTS catalog (key TEXT PRIMARY KEY, data TEXT NOT NULL)")
 
     def connect(self):
         return sqlite3.connect(self.path, timeout=8)
@@ -91,7 +115,7 @@ class Store:
 
     def photo(self, key):
         with closing(self.connect()) as db:
-            row = db.execute("SELECT photo FROM items WHERE key = ?", (key,)).fetchone()
+            row = db.execute(f"SELECT photo FROM items WHERE key = {self.placeholder}", (key,)).fetchone()
         return row[0] if row else None
 
     def add_item(self, body):
@@ -99,15 +123,21 @@ class Store:
             "sku": string(body.get("sku"), 80, True), "name": string(body.get("name"), 150, True),
             "brand": string(body.get("brand"), 80), "packSize": string(body.get("packSize"), 50),
             "category": string(body.get("category"), 80), "barcode": string(body.get("barcode"), 128),
-            "addedAt": datetime.now(timezone.utc).isoformat(),
+            "addedAt": added_at(body.get("addedAt")),
         }
         item["key"] = unicodedata.normalize("NFKC", item["sku"]).lower()
         photo = image_data(body["photo"]) if body.get("photo") else None
+        params = ", ".join([self.placeholder] * 4)
         with closing(self.connect()) as db, db:
-            db.execute("INSERT INTO items VALUES (?,?,?,?)",
+            db.execute(f"INSERT INTO items VALUES ({params})",
                        (item["key"], item["barcode"] or None, json.dumps(item, ensure_ascii=False), photo))
 
     def add_bill(self, body):
+        supplied_id = string(body.get("id"), 36)
+        try:
+            bill_id = str(UUID(supplied_id)) if supplied_id else str(uuid4())
+        except ValueError as error:
+            raise InvalidRecord("A saved bill ID is invalid.") from error
         vendor = string(body.get("vendor"), 120)
         reference = string(body.get("reference"), 90)
         day = string(body.get("date"), 10)
@@ -126,12 +156,13 @@ class Store:
             "amount": decimal_text(row.get("amount"), 2),
         } for row in rows]
         bill = {
-            "id": str(uuid4()), "date": day, "vendor": vendor, "reference": reference,
+            "id": bill_id, "date": day, "vendor": vendor, "reference": reference,
             "total": decimal_text(body.get("total"), 2), "lines": lines, "notes": string(body.get("notes"), 400),
-            "addedAt": datetime.now(timezone.utc).isoformat(),
+            "addedAt": added_at(body.get("addedAt")),
         }
         with closing(self.connect()) as db, db:
-            db.execute("INSERT INTO bills VALUES (?,?)", (bill["id"], json.dumps(bill, ensure_ascii=False)))
+            db.execute(f"INSERT INTO bills VALUES ({self.placeholder}, {self.placeholder})",
+                       (bill["id"], json.dumps(bill, ensure_ascii=False)))
 
     def import_catalog(self, body):
         rows = body.get("items")
@@ -142,6 +173,24 @@ class Store:
             for field, limit in (("key", 650), ("name", 150), ("sku", 80), ("barcode", 128), ("brand", 80),
                                  ("packSize", 50), ("category", 80), ("source", 120))
         } for row in rows]
-        with closing(self.connect()) as db, db:
-            db.executemany("INSERT INTO catalog VALUES (?,?) ON CONFLICT(key) DO UPDATE SET data=excluded.data",
-                           ((row["key"], json.dumps(row, ensure_ascii=False)) for row in values))
+        with closing(self.connect()) as db, db, closing(db.cursor()) as cursor:
+            cursor.executemany(
+                f"INSERT INTO catalog VALUES ({self.placeholder}, {self.placeholder}) "
+                "ON CONFLICT(key) DO UPDATE SET data=excluded.data",
+                ((row["key"], json.dumps(row, ensure_ascii=False)) for row in values),
+            )
+
+
+class PostgresStore(Store):
+    backend = "postgres"
+    photo_type = "BYTEA"
+    placeholder = "%s"
+
+    def __init__(self, database_url):
+        self.database_url = database_url
+        with self.connect() as db:
+            self.create_tables(db)
+
+    def connect(self):
+        return psycopg.connect(self.database_url, connect_timeout=10, sslmode="verify-full",
+                               sslrootcert="system", prepare_threshold=None)
