@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#f6f5ef">
   <meta name="description" content="Scan product barcodes and read labels to add SKUs to your shop inventory.">
   <title>Shop Scan</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body>
   <header class="top">
@@ -35,7 +35,14 @@
           <label class="button secondary upload" for="photo">Choose photo</label>
           <input class="file-input" id="photo" type="file" accept="image/*" aria-label="Choose a product photo">
         </div>
-        <p class="status" id="scan-status" role="status" aria-live="polite">Use the rear camera for barcodes or a clear photo for text on the label.</p>
+        <div class="scan-options">
+          <label for="barcode-mode">Barcode type</label>
+          <select id="barcode-mode">
+            <option value="retail">Retail · UPC / EAN</option>
+            <option value="other">Other codes · Code 128 / QR</option>
+          </select>
+        </div>
+        <p class="status" id="scan-status" role="status" aria-live="polite">Put one barcode in the frame. For small print, fill the photo with the label.</p>
       </section>
 
       <section class="panel details" aria-labelledby="details-title">
@@ -47,7 +54,18 @@
           <input id="name" name="name" maxlength="150" required placeholder="e.g. Assam tea, 250 g" autocomplete="off">
           <label for="barcode">Barcode <span class="optional">(optional)</span></label>
           <input id="barcode" name="barcode" maxlength="128" placeholder="Scan or enter the barcode" autocapitalize="off" autocomplete="off">
-          <p class="form-hint">Check any suggestions against the label before saving.</p>
+          <div class="extra-fields" aria-label="Optional product details">
+            <label for="brand">Brand
+              <input id="brand" name="brand" maxlength="80" placeholder="e.g. Apple" autocomplete="off">
+            </label>
+            <label for="pack-size">Pack size
+              <input id="pack-size" name="packSize" maxlength="50" placeholder="e.g. 250 g or 6 pack" autocomplete="off">
+            </label>
+            <label for="category">Category
+              <input id="category" name="category" maxlength="80" placeholder="e.g. Mobile phones" autocomplete="off">
+            </label>
+          </div>
+          <p class="form-hint">Review and edit suggestions before saving. Optional fields can be left blank.</p>
           <button class="button primary save" type="submit">Save item <span aria-hidden="true">↗</span></button>
           <p class="status" id="save-status" role="status" aria-live="polite"></p>
         </form>
@@ -60,12 +78,12 @@
         <button class="button secondary small" id="export" type="button" disabled>Export CSV</button>
       </div>
       <label class="visually-hidden" for="search">Search saved items</label>
-      <input class="search" id="search" type="search" placeholder="Search by SKU, product name, or barcode">
+      <input class="search" id="search" type="search" placeholder="Search items by SKU, name, brand, or barcode">
       <ul id="item-list" class="item-list"></ul>
       <p id="empty" class="empty">Scan or add your first item to start the inventory.</p>
       <p class="storage-note">Saved in this browser on this device.</p>
     </section>
   </main>
-  <script src="app.js" type="module"></script>
+  <script src="app.js?v=2" type="module"></script>
 </body>
 </html>

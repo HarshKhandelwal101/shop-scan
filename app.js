@@ -1,5 +1,5 @@
-import {addItem, exportInventory, listItems} from "./inventory.js";
-import {barcodeScanner, readBarcode, readLabel, suggestDetails} from "./recognize.js";
+import {addItem, exportInventory, listItems} from "./inventory.js?v=2";
+import {barcodeScanner, makeFrame, readBarcode, readLabel, readPhotoBarcode} from "./recognize.js?v=2";
 
 const byId = (id) => document.getElementById(id);
 const video = byId("video");
@@ -12,6 +12,10 @@ const form = byId("item-form");
 const sku = byId("sku");
 const name = byId("name");
 const barcode = byId("barcode");
+const barcodeMode = byId("barcode-mode");
+const brand = byId("brand");
+const packSize = byId("pack-size");
+const category = byId("category");
 const scanStatus = byId("scan-status");
 const saveStatus = byId("save-status");
 const search = byId("search");
@@ -24,6 +28,7 @@ let photoURL;
 let items = [];
 let itemURLs = [];
 let autoSku = "";
+const photoSuggestions = new Map();
 let processing = false;
 let saving = false;
 
@@ -40,30 +45,32 @@ function stopCamera() {
     video.hidden = true;
     preview.hidden = !photoBlob;
     capture.hidden = true;
+    barcodeMode.disabled = processing;
     camera.textContent = "Start camera";
     state.textContent = photoBlob ? "Photo ready" : "Camera off";
     byId("scan-target").hidden = Boolean(photoBlob);
     byId("frame-hint").hidden = Boolean(photoBlob);
 }
 
-function applyBarcode(value) {
+function applyBarcode(value, fromPhoto = false) {
     if (!value || value.length > barcode.maxLength) return false;
     if (barcode.value && barcode.value !== value) return false;
+    if (!barcode.value && fromPhoto) photoSuggestions.set(barcode, value);
     barcode.value = value;
     if (!sku.value && value.length <= sku.maxLength) {
         sku.value = value;
         autoSku = value;
+        if (fromPhoto) photoSuggestions.set(sku, value);
     }
     return true;
 }
 
-function makeFrame(image, width, height, limit) {
-    const ratio = Math.min(1, limit / Math.max(width, height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(width * ratio));
-    canvas.height = Math.max(1, Math.round(height * ratio));
-    canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
-    return canvas;
+function suggest(field, value) {
+    if (field.value || !value) return false;
+    const clipped = value.slice(0, field.maxLength);
+    field.value = clipped;
+    photoSuggestions.set(field, clipped);
+    return true;
 }
 
 async function startCamera() {
@@ -72,14 +79,17 @@ async function startCamera() {
         return;
     }
     camera.disabled = true;
+    barcodeMode.disabled = true;
+    const mode = barcodeMode.value;
     status(scanStatus, "Opening camera…");
     let opened;
     try {
         opened = await navigator.mediaDevices.getUserMedia({
-            video: {facingMode: {ideal: "environment"}, width: {ideal: 1280}}, audio: false,
+            video: {facingMode: {ideal: "environment"}, width: {ideal: 1920}, height: {ideal: 1080}}, audio: false,
         });
         if (document.hidden) {
             opened.getTracks().forEach((track) => track.stop());
+            barcodeMode.disabled = false;
             status(scanStatus, "Return to this tab and start the camera again.");
             return;
         }
@@ -92,18 +102,29 @@ async function startCamera() {
         capture.hidden = false;
         camera.textContent = "Stop camera";
         state.textContent = "Camera on";
+        const track = opened.getVideoTracks()[0];
+        if (track?.getCapabilities?.().focusMode?.includes("continuous")) {
+            track.applyConstraints({advanced: [{focusMode: "continuous"}]}).catch(() => {});
+        }
         byId("scan-target").hidden = false;
         byId("frame-hint").hidden = true;
         status(scanStatus, "Hold the barcode steady or capture the label for text recognition.");
         try {
-            const reader = await barcodeScanner();
+            const reader = await barcodeScanner(mode);
             if (stream !== opened) return;
+            let previous = "";
+            let frameNumber = 0;
             scanTimer = setInterval(() => {
                 if (!video.videoWidth || video.readyState < 2) return;
                 try {
-                    const frame = makeFrame(video, video.videoWidth, video.videoHeight, 1050);
-                    const result = readBarcode(reader, frame);
+                    const region = ++frameNumber % 4 === 0 ? undefined : [0.12, 0.24, 0.88, 0.76];
+                    const frame = makeFrame(video, video.videoWidth, video.videoHeight, 1400, region);
+                    const result = readBarcode(reader, frame, mode);
                     if (!result) return;
+                    if (result !== previous) {
+                        previous = result;
+                        return;
+                    }
                     clearInterval(scanTimer);
                     if (applyBarcode(result)) {
                         status(scanStatus, "Barcode found. Capture the label for the product name, or enter it below.");
@@ -145,9 +166,9 @@ async function captureLabel(getFrame) {
     capture.disabled = true;
     camera.disabled = true;
     photo.disabled = true;
+    barcodeMode.disabled = true;
+    const mode = barcodeMode.value;
     form.querySelector("button").disabled = true;
-    const enteredSku = sku.value;
-    const enteredName = name.value;
     status(scanStatus, "Reading label text…");
     try {
         const canvas = await getFrame();
@@ -155,26 +176,36 @@ async function captureLabel(getFrame) {
         if (!blob) throw new Error("The photo could not be prepared.");
         stopCamera();
         showPhoto(blob);
-        const photoBarcode = await barcodeScanner().then((reader) => readBarcode(reader, canvas)).catch(() => "");
-        const foundBarcode = applyBarcode(photoBarcode);
-        let recognized;
+        for (const [field, value] of photoSuggestions) {
+            if (field.value === value) {
+                field.value = "";
+                if (field === sku) autoSku = "";
+            }
+        }
+        photoSuggestions.clear();
+        const photoBarcode = await readPhotoBarcode(canvas, mode).catch(() => "");
+        let foundBarcode = applyBarcode(photoBarcode, true);
+        let draft;
         try {
-            recognized = await readLabel(canvas, (progress) => status(scanStatus, "Reading label text… " + progress + "%"));
+            draft = await readLabel(canvas, (message) => status(scanStatus, message));
         } catch {
             status(scanStatus, foundBarcode
                 ? "Barcode found. Label text could not be read. Enter the product name to continue."
                 : "Label text could not be read. Try a sharper photo or enter the details.", true);
             return;
         }
-        const draft = suggestDetails(recognized);
-        if (draft.sku && (!sku.value || (sku.value === autoSku && (!enteredSku || enteredSku === autoSku)))) {
-            sku.value = draft.sku.slice(0, sku.maxLength);
+        if (mode === "retail" && !photoBarcode) foundBarcode = applyBarcode(draft.barcode, true);
+        if (draft.sku && sku.value === autoSku) sku.value = "";
+        if (suggest(sku, draft.sku)) {
             autoSku = "";
         }
-        if (draft.name && !enteredName && !name.value) name.value = draft.name.slice(0, name.maxLength);
-        status(scanStatus, draft.sku || draft.name || foundBarcode
+        const suggested = [
+            suggest(name, draft.name), suggest(brand, draft.brand),
+            suggest(packSize, draft.packSize), suggest(category, draft.category),
+        ].some(Boolean);
+        status(scanStatus, draft.sku || suggested || foundBarcode
             ? "Suggestions are ready. Review item details before saving."
-            : "No readable details found. Try a sharper photo or enter the fields.");
+            : "No reliable details found. Crop to the printed label and try again, or enter the fields.");
     } catch (error) {
         status(scanStatus, error.message || "The photo could not be opened.", true);
     } finally {
@@ -182,6 +213,7 @@ async function captureLabel(getFrame) {
         capture.disabled = false;
         camera.disabled = false;
         photo.disabled = false;
+        barcodeMode.disabled = Boolean(stream);
         form.querySelector("button").disabled = false;
     }
 }
@@ -192,7 +224,7 @@ async function frameFromFile(file) {
         const image = new Image();
         image.src = url;
         await image.decode();
-        return makeFrame(image, image.naturalWidth, image.naturalHeight, 1600);
+        return makeFrame(image, image.naturalWidth, image.naturalHeight, 2200);
     } catch {
         throw new Error("This photo could not be opened. Try a JPEG, PNG, or a new camera photo.");
     } finally {
@@ -202,20 +234,25 @@ async function frameFromFile(file) {
 
 camera.addEventListener("click", () => stream ? stopCamera() : startCamera());
 capture.addEventListener("click", () => {
-    if (video.videoWidth) captureLabel(() => makeFrame(video, video.videoWidth, video.videoHeight, 1600));
+    if (video.videoWidth) captureLabel(() => makeFrame(video, video.videoWidth, video.videoHeight, 2200));
 });
 photo.addEventListener("change", () => {
     const file = photo.files[0];
     photo.value = "";
     if (file) captureLabel(() => frameFromFile(file));
 });
-sku.addEventListener("input", () => { autoSku = ""; });
+for (const field of [sku, name, barcode, brand, packSize, category]) {
+    field.addEventListener("input", () => {
+        photoSuggestions.delete(field);
+        if (field === sku) autoSku = "";
+    });
+}
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopCamera(); });
 window.addEventListener("pagehide", stopCamera);
 
 function renderItems() {
     const needle = search.value.trim().toLowerCase();
-    const filtered = items.filter((item) => [item.sku, item.name, item.barcode]
+    const filtered = items.filter((item) => [item.sku, item.name, item.barcode, item.brand, item.packSize, item.category]
         .some((field) => (field ?? "").toLowerCase().includes(needle)));
     itemURLs.forEach((url) => URL.revokeObjectURL(url));
     itemURLs = [];
@@ -244,6 +281,13 @@ function renderItems() {
         codes.textContent = "SKU " + item.sku
             + (item.barcode && item.barcode !== item.sku ? " · Barcode " + item.barcode : "");
         details.append(title, codes);
+        const metadata = [item.brand, item.packSize, item.category].filter(Boolean);
+        if (metadata.length) {
+            const extra = document.createElement("span");
+            extra.className = "item-meta";
+            extra.textContent = metadata.join(" · ");
+            details.append(extra);
+        }
         row.append(image, details);
         rows.append(row);
     }
@@ -273,6 +317,9 @@ form.addEventListener("submit", async (event) => {
         return;
     }
     if (barcode.value.trim()) item.barcode = barcode.value.trim();
+    for (const field of [brand, packSize, category]) {
+        if (field.value.trim()) item[field.name] = field.value.trim();
+    }
     if (photoBlob) item.photo = photoBlob;
     saving = true;
     const save = form.querySelector("button");
@@ -290,6 +337,7 @@ form.addEventListener("submit", async (event) => {
     }
     form.reset();
     autoSku = "";
+    photoSuggestions.clear();
     photoBlob = undefined;
     if (photoURL) URL.revokeObjectURL(photoURL);
     photoURL = undefined;

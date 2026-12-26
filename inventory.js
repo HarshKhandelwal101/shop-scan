@@ -45,7 +45,7 @@ export function exportInventory(items) {
         if (/^\s*[=+@-]|^[\t\r\n]/.test(text)) text = "'" + text;
         return '"' + text.replaceAll('"', '""') + '"';
     };
-    const rows = items.map(({sku, name, barcode, addedAt}) =>
-        [sku, name, barcode, addedAt].map(csvCell).join(","));
-    return ["SKU,Product name,Barcode,Added at", ...rows].join("\r\n");
+    const rows = items.map(({sku, name, barcode, brand, packSize, category, addedAt}) =>
+        [sku, name, barcode, brand, packSize, category, addedAt].map(csvCell).join(","));
+    return ["SKU,Product name,Barcode,Brand,Pack size,Category,Added at", ...rows].join("\r\n");
 }
