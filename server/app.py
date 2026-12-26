@@ -110,7 +110,7 @@ def create_app(store, origin, password=None, vision_account=None, vision_token=N
 
     async def vision(request):
         kind = request.path_params["kind"]
-        if kind not in ("product", "bill"):
+        if kind not in ("product", "bill", "bill-names"):
             return failure("Page not found.", 404)
         if not vision_enabled:
             return failure("Vision is not configured on this server.", 503)

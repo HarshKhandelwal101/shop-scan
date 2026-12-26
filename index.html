@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#f6f5ef">
   <meta name="description" content="Scan product barcodes and read labels to add SKUs to your shop inventory.">
   <title>Shop Scan</title>
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
   <header class="top">
@@ -120,11 +120,13 @@
         <label class="button secondary upload" for="bill-photo">Choose bill photo</label>
         <input class="file-input" id="bill-photo" type="file" accept="image/*" aria-label="Choose bill photo">
         <button class="button secondary" id="read-bill" type="button" hidden disabled>Read Hindi bill with AI</button>
+        <button class="button secondary" id="recheck-bill-names" type="button" hidden disabled>Recheck item names</button>
         <label class="button secondary upload" for="bill-draft">Load bill draft</label>
         <input class="file-input" id="bill-draft" type="file" accept=".json,application/json" aria-label="Load bill draft JSON">
       </div>
       <img id="bill-photo-preview" class="bill-photo-preview" alt="Bill photo to review" hidden>
       <form id="bill-form" class="bill-form">
+        <p id="bill-voice-help" class="form-hint" hidden>Use Dictate Hindi to replace an item name. Your browser may send audio to its speech service.</p>
         <div class="bill-header-fields">
           <label>Bill date<input id="bill-date" name="date" type="date"></label>
           <label>Vendor<input name="vendor" maxlength="120"></label>
@@ -146,6 +148,6 @@
     </section>
   </main>
   <script src="app.js?v=5" type="module"></script>
-  <script src="bills.js?v=5" type="module"></script>
+  <script src="bills.js?v=6" type="module"></script>
 </body>
 </html>

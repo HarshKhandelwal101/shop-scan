@@ -16,10 +16,20 @@ def object_schema(properties):
 TEXT = {"type": ["string", "null"]}
 PRODUCT = object_schema({key: TEXT for key in ("name", "brand", "packSize", "category", "notes")})
 ROW = object_schema({key: TEXT for key in ("name", "quantity", "unit", "unitPrice", "amount")})
+NAME_ROW = object_schema({"name": TEXT, "amount": TEXT})
+NAMES = object_schema({"lines": {"type": "array", "items": NAME_ROW}})
 BILL = object_schema({
     "date": TEXT, "reference": TEXT, "vendor": TEXT, "total": TEXT, "notes": TEXT,
     "lines": {"type": "array", "items": ROW},
 })
+HINDI_NAMES = (
+    "Read the handwritten item-name column letter by letter, separately from the numbers. "
+    "Keep the Devanagari spelling as written. Common kirana spellings include चीनी, बूरा, चावल, "
+    "आटा, सूजी, मैदा, बेसन, गुड़, नमक, दाल, मूंग, अरहर, गेहूँ, चना, पोहा, मसूर, साबूदाना and तेल. "
+    "Use that vocabulary only to distinguish visible strokes. Do not substitute a different grocery item "
+    "based on a guessed price, weight, or context. Do not translate. Separate leading quantities and units from names. "
+    "Keep a visible brand that is part of the name. Use null when the name cannot be read. "
+)
 INSTRUCTIONS = {
     "product": (
         "Suggest the grocery product name, brand, pack size and category from visible packaging. "
@@ -29,14 +39,20 @@ INSTRUCTIONS = {
     ),
     "bill": (
         "Transcribe this handwritten Indian grocery bill, including Hindi/Devanagari and mixed English. "
-        "Preserve item names in the original script. Return one object per visible item row in order. "
+        + HINDI_NAMES + "Return one object per visible item row in order. "
         "Convert recognizable Devanagari digits to ASCII and express numbers as decimal strings "
         "without currency symbols, commas or units. Put the unit in the unit field. "
         "Use INR only when consistent with the bill. Record the date as YYYY-MM-DD only if clear. "
         "Leave unreadable amounts, digits, dates and names null. Do not fill missing values from arithmetic. "
         "Use the rightmost line amount column and the written grand total. If two prices appear on a line, "
         "report the other price as an ambiguity in notes without assuming a discount or a pack size. "
-        "Use notes to flag uncertain rows by position. Omit customer names, addresses, payment details and phone numbers."
+        "Use notes only for uncertain handwriting or extra written numbers. Do not comment on arithmetic. "
+        "Omit customer names, addresses, payment details and phone numbers."
+    ),
+    "bill-names": (
+        "Independently reread item names from this handwritten Hindi grocery bill. "
+        + HINDI_NAMES + "For each item row, give its name and the visible rightmost amount as a plain decimal string "
+        "to identify that row. Return rows in original order. Do not include the grand total, dates or customer details."
     ),
 }
 
@@ -71,7 +87,7 @@ def draft_fields(value, schema):
 
 
 def analyze(kind, image, account_id, api_token):
-    schema = PRODUCT if kind == "product" else BILL
+    schema = {"product": PRODUCT, "bill": BILL, "bill-names": NAMES}[kind]
     payload = {
         "model": MODEL,
         "chat_template_kwargs": {"enable_thinking": False},
@@ -85,7 +101,7 @@ def analyze(kind, image, account_id, api_token):
             {"type": "image_url", "image_url": {"url": image}},
         ]}],
         "response_format": {"type": "json_object"},
-        "max_completion_tokens": 4500 if kind == "bill" else 1200,
+        "max_completion_tokens": 1200 if kind == "product" else 4500,
     }
     request = urllib.request.Request(
         f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions",

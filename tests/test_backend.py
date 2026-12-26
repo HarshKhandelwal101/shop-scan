@@ -56,6 +56,16 @@ class VisionTests(unittest.TestCase):
         self.assertIn("Devanagari", request_body["messages"][0]["content"])
 
     @patch("vision.urllib.request.urlopen")
+    def test_name_recheck_returns_only_names_and_alignment_amounts(self, urlopen):
+        response = {"lines": [{"name": "चीनी", "amount": "330", "quantity": "50"}], "total": "999"}
+        urlopen.return_value = io.BytesIO(json.dumps({"choices": [{"message": {"content": response}}]}).encode())
+        result = analyze("bill-names", "data:image/jpeg;base64,example", "test-account", "dummy")
+        self.assertEqual(result, {"lines": [{"name": "चीनी", "amount": "330"}]})
+        prompt = json.loads(urlopen.call_args.args[0].data)["messages"][0]["content"]
+        self.assertIn("बूरा, चावल", prompt)
+        self.assertIn("Do not substitute", prompt)
+
+    @patch("vision.urllib.request.urlopen")
     def test_product_discards_unexpected_identifiers_and_keeps_missing_size_blank(self, urlopen):
         urlopen.return_value = io.BytesIO(json.dumps({"choices": [{
             "message": {"content": '{"brand":"Example","packSize":150,"barcode":"123456789"}'},

@@ -98,6 +98,8 @@ h2 { margin: 0; font-size: 1.25rem; letter-spacing: -.045em; font-weight: 690; }
 .bill-row { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr auto; align-items: end; gap: 8px; margin: 12px 0 0; min-width: 0; border: 1px solid var(--border); border-radius: 10px; padding: 9px; }
 .bill-row legend { color: var(--muted); font-size: .8rem; }
 .bill-row button { min-height: 42px; }
+.bill-name { display: grid; gap: 4px; min-width: 0; }
+.bill-name button { justify-self: start; }
 .bills h3 { margin: 22px 0 8px; }
 .bill-history details { padding: 10px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .bill-history summary { cursor: pointer; font-weight: 650; }
@@ -112,7 +114,7 @@ h2 { margin: 0; font-size: 1.25rem; letter-spacing: -.045em; font-weight: 690; }
   .capture-actions .button { flex: 1 1 auto; }
   .items { margin-top: 12px; }
   .bill-row { grid-template-columns: 1fr 1fr; }
-  .bill-row label:first-of-type { grid-column: 1 / -1; }
+  .bill-row .bill-name { grid-column: 1 / -1; }
 }
 @media (max-width: 380px) {
   .top-inner { gap: 8px; }

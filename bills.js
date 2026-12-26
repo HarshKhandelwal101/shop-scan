@@ -11,6 +11,7 @@ const cameraPhoto = document.querySelector("#bill-camera-photo");
 const draftFile = document.querySelector("#bill-draft");
 const preview = document.querySelector("#bill-photo-preview");
 const scan = document.querySelector("#read-bill");
+const recheck = document.querySelector("#recheck-bill-names");
 const save = document.querySelector("#save-bill");
 const date = document.querySelector("#bill-date");
 const localDate = () => {
@@ -23,6 +24,9 @@ let draftImage;
 let previewUrl;
 let busy = false;
 let visionAvailable = false;
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let activeSpeech;
+document.querySelector("#bill-voice-help").hidden = !SpeechRecognition;
 
 export function normalizeNumber(text) {
     return (text ?? "").trim().replace(/[०-९]/g, (digit) => String(digit.charCodeAt(0) - 0x966));
@@ -36,6 +40,7 @@ function setStatus(message, error = false) {
 function toggleBusy(value) {
     busy = value;
     scan.disabled = value || !visionAvailable || !draftImage;
+    recheck.disabled = scan.disabled || !readLines().length;
     photo.disabled = value;
     cameraPhoto.disabled = value;
     draftFile.disabled = value;
@@ -46,6 +51,43 @@ const lineFields = [
     ["name", "Item name", 160, ""], ["quantity", "Qty", 20, "decimal"],
     ["unit", "Unit", 30, ""], ["unitPrice", "Rate ₹", 20, "decimal"], ["amount", "Amount ₹", 20, "decimal"],
 ];
+
+function dictationButton(input) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button secondary small";
+    button.textContent = "Dictate Hindi";
+    button.addEventListener("click", () => {
+        if (activeSpeech?.button === button) {
+            activeSpeech.recognition.stop();
+            return;
+        }
+        if (busy || activeSpeech) return;
+        const recognition = new SpeechRecognition();
+        recognition.lang = "hi-IN";
+        recognition.interimResults = false;
+        recognition.onresult = ({results}) => {
+            const spoken = results[0]?.[0]?.transcript?.trim();
+            if (!input.isConnected || !spoken || busy) return;
+            input.value = spoken.slice(0, input.maxLength);
+            setStatus("Review the dictated item name before saving.");
+        };
+        recognition.onerror = () => setStatus("Hindi dictation is unavailable. Check microphone access or type the item name.", true);
+        recognition.onend = () => {
+            activeSpeech = undefined;
+            button.textContent = "Dictate Hindi";
+        };
+        try {
+            recognition.start();
+            activeSpeech = {recognition, button};
+            button.textContent = "Stop dictation";
+            setStatus("Listening for the Hindi item name…");
+        } catch {
+            setStatus("Could not start dictation. You can type the item name.", true);
+        }
+    });
+    return button;
+}
 
 function addLine(values = {}) {
     if (lines.children.length >= 100) return;
@@ -64,7 +106,15 @@ function addLine(values = {}) {
         input.autocomplete = "off";
         if (mode) input.inputMode = mode;
         label.append(input);
-        row.append(label);
+        if (key === "name") {
+            const nameField = document.createElement("div");
+            nameField.className = "bill-name";
+            nameField.append(label);
+            if (SpeechRecognition) nameField.append(dictationButton(input));
+            row.append(nameField);
+        } else {
+            row.append(label);
+        }
     }
     const remove = document.createElement("button");
     remove.type = "button";
@@ -92,6 +142,7 @@ const paise = (value) => Math.round(Number(value) * 100);
 
 function checkTotal() {
     const amounts = readLines().map((row) => row.amount);
+    recheck.disabled = busy || !visionAvailable || !draftImage || !amounts.length;
     if (!amounts.length || !amounts.every((value) => decimal(value))) {
         totalCheck.textContent = "";
         return;
@@ -191,6 +242,44 @@ scan.addEventListener("click", async () => {
     }
 });
 
+recheck.addEventListener("click", async () => {
+    if (busy || !draftImage || !visionAvailable) return;
+    if (!window.confirm("Send this bill image to Cloudflare again to recheck item names?")) return;
+    const rows = [...lines.querySelectorAll(".bill-row")];
+    toggleBusy(true);
+    setStatus("Rechecking the handwritten item names…");
+    try {
+        const result = await analyzePhoto("bill-names", draftImage);
+        let suggestions = 0;
+        rows.forEach((row, index) => {
+            row.querySelector(".bill-name-suggestion")?.remove();
+            const name = row.querySelector('[data-field="name"]');
+            const amount = normalizeNumber(row.querySelector('[data-field="amount"]').value);
+            const candidate = result.lines?.[index];
+            const candidateAmount = normalizeNumber(candidate?.amount);
+            if (result.lines?.length !== rows.length || !decimal(amount) || !decimal(candidateAmount)
+                || paise(amount) !== paise(candidateAmount) || typeof candidate.name !== "string"
+                || !candidate.name.trim() || candidate.name.trim() === name.value.trim()) return;
+            const option = document.createElement("button");
+            option.type = "button";
+            option.className = "button secondary small bill-name-suggestion";
+            option.textContent = `Use ${candidate.name.trim().slice(0, name.maxLength)}`;
+            option.addEventListener("click", () => {
+                name.value = candidate.name.trim().slice(0, name.maxLength);
+                option.remove();
+                name.focus();
+            });
+            row.querySelector(".bill-name").append(option);
+            suggestions++;
+        });
+        setStatus(suggestions ? "Review the suggested names beside each item." : "No different names could be matched to the current lines.");
+    } catch (error) {
+        setStatus(error.message, true);
+    } finally {
+        toggleBusy(false);
+    }
+});
+
 function renderBill(bill) {
     const entry = document.createElement("li");
     const details = document.createElement("details");
@@ -275,6 +364,7 @@ addLine();
 capabilities.then(({vision}) => {
     visionAvailable = vision;
     scan.hidden = !vision;
+    recheck.hidden = !vision;
     toggleBusy(false);
     document.querySelector("#bill-mode").textContent = vision
         ? "AI transcription sends the selected photo to Cloudflare Workers AI. Only reviewed bill details are saved."
