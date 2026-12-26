@@ -50,6 +50,7 @@ class VisionTests(unittest.TestCase):
         request_body = json.loads(request.data)
         self.assertEqual(request.full_url, "https://api.cloudflare.com/client/v4/accounts/test-account/ai/v1/chat/completions")
         self.assertEqual(request_body["response_format"], {"type": "json_object"})
+        self.assertFalse(request_body["chat_template_kwargs"]["enable_thinking"])
         self.assertEqual(request_body["messages"][1]["content"][1]["image_url"]["url"],
                          "data:image/jpeg;base64,example")
         self.assertIn("Devanagari", request_body["messages"][0]["content"])
