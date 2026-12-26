@@ -98,5 +98,5 @@ export async function listCatalog() {
 
 export async function analyzePhoto(kind, image) {
     if (!(await capabilities).vision) throw new Error("Vision is available on a Shop Scan server with an API key.");
-    return api("vision/" + kind, {photo: image, sendToOpenAI: true});
+    return api("vision/" + kind, {photo: image, sendToCloudflare: true});
 }

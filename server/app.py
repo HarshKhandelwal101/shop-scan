@@ -5,6 +5,7 @@ import hmac
 import json
 import os
 from pathlib import Path
+import re
 import threading
 
 from starlette.applications import Starlette
@@ -33,7 +34,8 @@ def failure(message, code):
     return JSONResponse({"error": message}, status_code=code)
 
 
-def create_app(store, origin, password=None, api_key=None):
+def create_app(store, origin, password=None, vision_account=None, vision_token=None):
+    vision_enabled = bool(vision_account and vision_token)
     expected = ("Basic " + base64.b64encode(("owner:" + password).encode("utf-8")).decode("ascii")
                 if password else None)
 
@@ -55,7 +57,7 @@ def create_app(store, origin, password=None, api_key=None):
         return JSONResponse({"status": "ok"})
 
     def status(_):
-        return JSONResponse({"storage": store.backend, "vision": bool(api_key)})
+        return JSONResponse({"storage": store.backend, "vision": vision_enabled})
 
     def page(request):
         name = request.path_params.get("name", "index.html")
@@ -110,13 +112,13 @@ def create_app(store, origin, password=None, api_key=None):
         kind = request.path_params["kind"]
         if kind not in ("product", "bill"):
             return failure("Page not found.", 404)
-        if not api_key:
+        if not vision_enabled:
             return failure("Vision is not configured on this server.", 503)
         data, error = await read_json(request)
         if error:
             return error
-        if data.get("sendToOpenAI") is not True:
-            return failure("Confirm that this image can be sent to OpenAI.", 400)
+        if data.get("sendToCloudflare") is not True:
+            return failure("Confirm that this image can be sent to Cloudflare.", 400)
         image = data.get("photo")
         try:
             await run_in_threadpool(image_data, image)
@@ -127,9 +129,9 @@ def create_app(store, origin, password=None, api_key=None):
             if not VISION_SLOT.acquire(blocking=False):
                 return failure("Another photo is being analyzed. Try again shortly.", 429)
             try:
-                return JSONResponse(analyze(kind, image, api_key))
+                return JSONResponse(analyze(kind, image, vision_account, vision_token))
             except VisionError as error:
-                return failure(str(error), 502)
+                return failure(str(error), error.status)
             finally:
                 VISION_SLOT.release()
 
@@ -178,7 +180,10 @@ def main():
         else:
             problem = "Check the database configuration and permissions."
         raise SystemExit(f"Could not initialize Shop Scan storage. {problem}") from None
-    app = create_app(store, origin, password, os.environ.get("OPENAI_API_KEY"))
+    vision_account = os.environ.get("CLOUDFLARE_ACCOUNT_ID")
+    if vision_account and not re.fullmatch(r"[0-9a-f]{32}", vision_account):
+        raise SystemExit("CLOUDFLARE_ACCOUNT_ID must be a 32-character Cloudflare account ID.")
+    app = create_app(store, origin, password, vision_account, os.environ.get("CLOUDFLARE_API_TOKEN"))
     uvicorn.run(app, host=host, port=port, proxy_headers=False, access_log=False)
 
 

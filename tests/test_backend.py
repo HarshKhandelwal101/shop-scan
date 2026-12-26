@@ -5,12 +5,13 @@ import sqlite3
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from urllib.error import HTTPError
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 
 from store import InvalidRecord, Store
-from vision import analyze
+from vision import VisionError, analyze
 
 
 class ShopDatabaseTests(unittest.TestCase):
@@ -38,17 +39,33 @@ class ShopDatabaseTests(unittest.TestCase):
 
 class VisionTests(unittest.TestCase):
     @patch("vision.urllib.request.urlopen")
-    def test_hindi_bill_requests_structured_draft_without_saving_provider_response(self, urlopen):
+    def test_hindi_bill_requests_an_editable_draft_from_cloudflare(self, urlopen):
         draft = {"date": None, "vendor": None, "reference": None, "total": "240", "notes": None,
                  "lines": [{"name": "चावल", "quantity": "4", "unit": "kg", "unitPrice": "60", "amount": "240"}]}
         urlopen.return_value = io.BytesIO(json.dumps({
-            "status": "completed",
-            "output": [{"content": [{"type": "output_text", "text": json.dumps(draft)}]}],
+            "choices": [{"message": {"content": json.dumps(draft)}, "finish_reason": "stop"}],
         }).encode())
-        self.assertEqual(analyze("bill", "data:image/jpeg;base64,example", "dummy"), draft)
+        self.assertEqual(analyze("bill", "data:image/jpeg;base64,example", "test-account", "dummy"), draft)
         request = urlopen.call_args.args[0]
         request_body = json.loads(request.data)
-        self.assertFalse(request_body["store"])
-        self.assertTrue(request_body["text"]["format"]["strict"])
-        self.assertEqual(request_body["input"][0]["content"][0]["detail"], "original")
-        self.assertIn("Devanagari", request_body["instructions"])
+        self.assertEqual(request.full_url, "https://api.cloudflare.com/client/v4/accounts/test-account/ai/v1/chat/completions")
+        self.assertEqual(request_body["response_format"], {"type": "json_object"})
+        self.assertEqual(request_body["messages"][1]["content"][1]["image_url"]["url"],
+                         "data:image/jpeg;base64,example")
+        self.assertIn("Devanagari", request_body["messages"][0]["content"])
+
+    @patch("vision.urllib.request.urlopen")
+    def test_product_discards_unexpected_identifiers_and_keeps_missing_size_blank(self, urlopen):
+        urlopen.return_value = io.BytesIO(json.dumps({"choices": [{
+            "message": {"content": '{"brand":"Example","packSize":150,"barcode":"123456789"}'},
+        }]}).encode())
+        self.assertEqual(analyze("product", "data:image/jpeg;base64,example", "test-account", "dummy"),
+                         {"name": None, "brand": "Example", "packSize": None, "category": None, "notes": None})
+
+    @patch("vision.urllib.request.urlopen")
+    def test_quota_failure_keeps_manual_entry_available(self, urlopen):
+        urlopen.side_effect = HTTPError("https://api.cloudflare.com", 429, "Free allocation exhausted", {}, None)
+        with self.assertRaises(VisionError) as result:
+            analyze("bill", "data:image/jpeg;base64,example", "test-account", "dummy")
+        self.assertEqual(result.exception.status, 429)
+        self.assertIn("manually", str(result.exception))

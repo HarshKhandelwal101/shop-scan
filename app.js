@@ -1,6 +1,6 @@
 import {exportInventory} from "./inventory.js?v=3";
-import {addItem, analyzePhoto, blobData, capabilities, listItems, makeBackup, restoreBackup} from "./data.js?v=4";
-import {setupCatalog} from "./catalog.js?v=4";
+import {addItem, analyzePhoto, blobData, capabilities, listItems, makeBackup, restoreBackup} from "./data.js?v=5";
+import {setupCatalog} from "./catalog.js?v=5";
 import {barcodeScanner, makeFrame, readBarcode, readLabel, readPhotoBarcode} from "./recognize.js?v=3";
 
 const byId = (id) => document.getElementById(id);
@@ -246,7 +246,7 @@ async function captureLabel(getFrame) {
 
 visionButton.addEventListener("click", async () => {
     if (!photoBlob || !visionAvailable || processing || saving) return;
-    if (!window.confirm("Send this product photo to OpenAI for a visual suggestion?")) return;
+    if (!window.confirm("Send this product photo to Cloudflare Workers AI for an editable suggestion?")) return;
     processing = true;
     visionButton.disabled = true;
     photo.disabled = true;
@@ -259,11 +259,14 @@ visionButton.addEventListener("click", async () => {
         for (const [field, value] of [
             [name, draft.name], [brand, draft.brand], [packSize, draft.packSize], [category, draft.category],
         ]) {
+            if (field.value === photoSuggestions.get(field)) {
+                field.value = "";
+                photoSuggestions.delete(field);
+            }
             if (typeof value !== "string" || !value.trim()) continue;
-            if (field.value === photoSuggestions.get(field)) field.value = "";
             if (suggest(field, value.trim())) changed = true;
         }
-        const message = changed ? "Review the vision suggestions before saving." : "No additional details could be suggested.";
+        const message = changed ? "Review the vision suggestions before saving." : "Vision could not confirm more details. Fill any missing fields.";
         status(scanStatus, [message, draft.notes].filter(Boolean).join(" "));
     } catch (error) {
         status(scanStatus, error.message, true);

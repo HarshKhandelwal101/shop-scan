@@ -1,4 +1,4 @@
-import {addBill, analyzePhoto, capabilities, jpegData, listBills} from "./data.js?v=4";
+import {addBill, analyzePhoto, capabilities, jpegData, listBills} from "./data.js?v=5";
 import {makeFrame} from "./recognize.js?v=3";
 
 const form = document.querySelector("#bill-form");
@@ -174,7 +174,7 @@ draftFile.addEventListener("change", async () => {
 
 scan.addEventListener("click", async () => {
     if (busy || !draftImage || !visionAvailable) return;
-    const confirmation = "Send this bill image to OpenAI for transcription? Cover any customer or payment information first."
+    const confirmation = "Send this bill image to Cloudflare Workers AI for an editable draft? Cover any customer or payment information first."
         + (hasUnsavedBill() ? " This will replace the current unsaved draft." : "");
     if (!window.confirm(confirmation)) return;
     toggleBusy(true);
@@ -277,7 +277,7 @@ capabilities.then(({vision}) => {
     scan.hidden = !vision;
     toggleBusy(false);
     document.querySelector("#bill-mode").textContent = vision
-        ? "AI transcription sends the selected photo to OpenAI. Only reviewed bill details are saved."
+        ? "AI transcription sends the selected photo to Cloudflare Workers AI. Only reviewed bill details are saved."
         : "Enter bills manually here. AI transcription is available when the private vision server is configured.";
 }).catch(() => { setStatus("Shop Scan storage is unavailable.", true); });
 refreshBills().catch(() => { setStatus("Bill history could not load.", true); });
